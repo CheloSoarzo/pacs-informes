@@ -224,8 +224,8 @@ def _texto_deposito(tj):
 
 
 def _total_dia(c):
-    """Total del día: lo recaudado en caja más lo que bonifican los bonos (Fonasa/isapre)."""
-    return (c.get("recaudado") or 0) + (c.get("bonificacion") or 0)
+    """Total del día: lo recaudado en caja, lo que bonifican los bonos (Fonasa/isapre) y lo que pagan los seguros complementarios."""
+    return (c.get("recaudado") or 0) + (c.get("bonificacion") or 0) + ((c.get("seguros") or {}).get("monto") or 0)
 
 
 def _caja(nom, c, avisos):
@@ -241,6 +241,9 @@ def _caja(nom, c, avisos):
     desglose = [(k, v["monto"]) for k, v in sorted(c.get("por_medio", {}).items(), key=lambda x: -x[1]["monto"]) if v["monto"]]
     if c.get("bonificacion"):
         desglose.append(("Bonos (bonificación)", c.get("bonificacion")))
+    sg = c.get("seguros") or {}
+    if sg.get("monto"):
+        desglose.append((f"Seguros complementarios, por cobrar ({sg.get('cantidad', 0)})", sg.get("monto")))
     prev = ", ".join(f"{k} {v['cantidad']}" for k, v in sorted(c.get("por_prevision", {}).items()))
     nombres = c.get("nombres") or {}
     eq = ", ".join(f"{EQUIPOS.get(k) or nombres.get(k) or k} {_pesos((v.get('monto') or 0) + (v.get('bonificacion') or 0))}"
@@ -491,7 +494,9 @@ def pdf_caja(info):
         res = [["Atenciones", c.get("atenciones", 0), "Total del día", _pesos(_total_dia(c))],
                ["Recaudado", _pesos(c.get("recaudado")), "Bonificación", _pesos(c.get("bonificacion"))],
                ["Efectivo esperado", _pesos(c.get("efectivo_esperado")), "Descuentos", _pesos(c.get("descuentos"))],
-               ultima] + ([["Medio de contraste", f"{ctr['cantidad']} · {_pesos(ctr.get('monto'))}", "", ""]] if ctr.get("cantidad") else [])
+               ultima] + ([["Medio de contraste", f"{ctr['cantidad']} · {_pesos(ctr.get('monto'))}", "", ""]] if ctr.get("cantidad") else []) \
+            + ([["Seguros (por cobrar)", f"{(c.get('seguros') or {}).get('cantidad', 0)} · {_pesos((c.get('seguros') or {}).get('monto'))}", "", ""]]
+               if (c.get("seguros") or {}).get("monto") else [])
         flow.append(tabla(res, [38 * mm, 32 * mm, 30 * mm, 32 * mm], cab=False,
                           estilos=[("FONT", (0, 0), (0, -1), "Helvetica-Bold", 8.5), ("FONT", (2, 0), (2, -1), "Helvetica-Bold", 8.5),
                                    ("ALIGN", (1, 0), (1, -1), "RIGHT"), ("ALIGN", (3, 0), (3, -1), "RIGHT")]))
