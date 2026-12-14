@@ -165,6 +165,9 @@ chk(rojas.post(A + "/api/clinica/documentos", json={"tipo": "virus", "rut": P1, 
 o = rojas.post(A + "/api/clinica/documentos", json={"tipo": "orden", "rut": P1, "atencion_id": aid,
                                                      "contenido": {"area": "imagenes", "examenes": ["Tomografía computarizada de cráneo encefálica (0403001)"], "diagnostico": "Cefalea"}})
 chk(o.status_code == 201, f"emite orden de exámenes ({o.status_code} {o.text[:80] if not o.ok else ''})")
+o2 = rojas.post(A + "/api/clinica/documentos", json={"tipo": "orden", "rut": P1, "atencion_id": aid,
+                                                      "contenido": {"area": "imagenes", "examenes": [{"codigo": "0401070", "nombre": "Radiografía de tórax"}]}})
+chk(o2.ok and o2.json()["contenido"]["examenes"] == ["Radiografía de tórax (0401070)"], "orden con examen como objeto se guarda legible (no «[object Object]»)")
 chk(rojas.delete(A + f"/api/clinica/atenciones/{aid}").status_code == 409, "no se descarta un borrador que ya tiene documentos")
 imp = rojas.get(A + f"/api/clinica/documentos/{did}/imprimir")
 chk(imp.ok and "Paracetamol" in imp.text and cod in imp.text, "imprime la receta con el código")
@@ -197,6 +200,9 @@ b2 = soto.post(A + "/api/clinica/atenciones", json={"rut": P1, "cita_id": c4}).j
 fr = rojas.get(A + f"/api/clinica/paciente?rut={P1}").json()
 chk(all(x["id"] != b2["id"] for x in fr["atenciones"]), "los borradores sin firmar solo los ve su autor")
 chk(soto.delete(A + f"/api/clinica/atenciones/{b2['id']}").ok, "descarta un borrador propio sin documentos")
+est = {c["id"]: c["estado"] for c in meson.get(A + f"/api/citas?desde={hoy}&hasta={hoy}").json()}
+chk(est.get(c4) == "llego", f"al descartar el borrador la cita vuelve a «llegó» ({est.get(c4)})")
+chk(est.get(c1) == "atendido", "la cita con atención firmada sigue «atendido»")
 # auditoría de accesos a la ficha
 aud = adm.get(A + f"/api/auditoria?rut={P1}").json()
 acc = {x["accion"] for x in aud}
@@ -210,7 +216,7 @@ chk(rojas.post(A + "/api/clinica/medicamentos", json={"medicamento": "losartán 
 chk(meson.post(A + "/api/clinica/medicamentos", json={"medicamento": "X"}).status_code == 403, "recepción no edita medicamentos")
 sg = rojas.get(A + "/api/clinica/sugerencias?tipo=medicamento&q=losar").json()
 chk(any("Losart" in str(x) for x in (sg if isinstance(sg, list) else sg.get("sugerencias", sg))), "sugerencias de medicamentos incluye el habitual")
-for q in ["tac craneo", "rx torax", "eco abdominal", "glicemia", "hemograma"]:
+for q in ["tac craneo", "tac cerebro", "tc de cerebro", "rx torax", "eco abdominal", "glicemia", "hemograma"]:
     chk(len(rojas.get(A + "/api/clinica/sugerencias", params={"tipo": "examen", "q": q}).json()) > 0, f"sugerencia de examen Fonasa para «{q}»")
 liq = adm.get(A + f"/api/profesionales/liquidacion?desde={hoy}&hasta={hoy}")
 chk(liq.ok, "liquidación por médico responde")

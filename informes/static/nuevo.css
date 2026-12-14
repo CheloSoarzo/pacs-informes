@@ -282,3 +282,11 @@
 
 :root.dn .msc26-marca { flex-wrap: nowrap; gap: 6px; }
 :root.dn .msc26-marca .raxio-logo, :root.dn .msc26-marca .msc26-logo { height: 18px; }
+
+/* Celular: el filtro de la lista queda en una columna y la tabla se desplaza dentro de su recuadro (sin mover toda la página) */
+@media (max-width: 640px) {
+  :root.dn .filtros, .filtros { grid-template-columns: minmax(0, 1fr); }
+  :root.dn .filtros > *, .filtros > * { min-width: 0; }
+  :root.dn .filtros input, :root.dn .filtros select { min-width: 0; max-width: 100%; }
+  :root.dn .contenido, .contenido { min-width: 0; }
+}
