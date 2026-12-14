@@ -128,3 +128,14 @@ body.pt {
 .pt-bio-txt { flex: 1; min-width: 0; font-size: 13px; color: var(--pt-suave); line-height: 1.35; }
 .pt-bio-txt b { display: block; color: var(--pt-texto); font-size: 14.5px; }
 .pt-bio .btn { flex: none; border-radius: 10px; padding: 9px 14px; font-weight: 700; }
+
+/* Recetas, órdenes y horas médicas (módulo clínico) */
+.pt-seccion { font-size: 15px; font-weight: 700; margin: 26px 2px 10px; color: var(--pt-texto, #0f172a); }
+.pt-equipo.eq-doc { background: #EDE9FE; color: #6D28D9; font-size: 17px; }
+.pt-equipo.eq-med { background: #E0F2FE; color: #0369A1; }
+.pt-examen.pt-doc { border-left-color: #7C3AED; }
+.pt-examen.e-anulado { opacity: .7; border-left-color: #9CA3AF; }
+.pt-examen.e-pasada { border-left-color: #9CA3AF; }
+.pt-examen.pt-hora { padding: 12px 16px; }
+.pt .estado.anulado { background: #FEE2E2; color: #B91C1C; }
+.pt .estado.pasada { background: #F1F5F9; color: #475569; }

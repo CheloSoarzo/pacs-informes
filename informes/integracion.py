@@ -27,7 +27,7 @@ import unicodedata
 import uuid
 from datetime import date, datetime, timedelta
 
-from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import abort, flash, jsonify, make_response, redirect, render_template, request, session, url_for
 
 from config import Config
 from core import app, centro_info, link_vigente, login_requerido, nuevo_link, pacs, registrar, usuario_actual
@@ -71,6 +71,20 @@ CREATE TABLE IF NOT EXISTS orden_estudios (
     unido_en TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_orden_estudios_acc ON orden_estudios(accesion);
+
+-- Consultas médicas y documentos (recetas, órdenes de exámenes...) del módulo clínico de la agenda, solo para
+-- mostrarlos al paciente en el portal. No entran a la lista de trabajo. html: copia del documento tal como se imprimió.
+CREATE TABLE IF NOT EXISTS portal_clinica (
+    clave TEXT PRIMARY KEY,
+    rut_norm TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    fecha TEXT NOT NULL, hora TEXT DEFAULT '',
+    titulo TEXT DEFAULT '', profesional TEXT DEFAULT '', especialidad TEXT DEFAULT '',
+    estado TEXT DEFAULT '', codigo TEXT DEFAULT '', anulado INTEGER NOT NULL DEFAULT 0,
+    html TEXT DEFAULT '',
+    actualizado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_portal_clinica_rut ON portal_clinica(rut_norm);
 
 -- Clave del paciente para el portal (la crea la agenda al pagar; aquí solo llega el hash)
 CREATE TABLE IF NOT EXISTS portal_pacientes (
@@ -273,6 +287,54 @@ def recibir_ordenes():
     db.commit()
     _worklist_seguro()
     return jsonify(ok=True, recibidas=n)
+
+
+TIPOS_PORTAL = {"consulta", "receta", "orden", "certificado", "interconsulta", "indicaciones"}
+
+
+@app.route("/api/integracion/portal", methods=["POST"])
+def recibir_portal():
+    """Consultas médicas y documentos del módulo clínico de la agenda, para el portal del paciente."""
+    if not _token_ok():
+        abort(404)
+    datos = request.get_json(silent=True) or {}
+    db = get_db()
+    n = 0
+    for r in (datos.get("registros") or [])[:100]:
+        if not isinstance(r, dict):
+            continue
+        clave = _txt(r.get("clave"), 40)
+        if not re.fullmatch(r"(cita|doc):\d{1,10}", clave):
+            continue
+        if r.get("eliminada"):
+            db.execute("DELETE FROM portal_clinica WHERE clave=?", (clave,))
+            n += 1
+            continue
+        rut_n = str(r.get("rut_norm") or "")
+        tipo = _txt(r.get("tipo"), 20)
+        fecha = _txt(r.get("fecha"), 10)
+        if not re.fullmatch(r"P[0-9A-Z]{5,}|[0-9]{6,9}K?|[0-9]{7,9}", rut_n) or tipo not in TIPOS_PORTAL \
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha):
+            continue
+        html = str(r.get("html") or "") if tipo != "consulta" else ""
+        if len(html) > 800_000:
+            html = ""
+        db.execute("""INSERT INTO portal_clinica (clave, rut_norm, tipo, fecha, hora, titulo, profesional, especialidad, estado,
+                codigo, anulado, html, actualizado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(clave) DO UPDATE SET rut_norm=excluded.rut_norm, tipo=excluded.tipo, fecha=excluded.fecha, hora=excluded.hora,
+                titulo=excluded.titulo, profesional=excluded.profesional, especialidad=excluded.especialidad, estado=excluded.estado,
+                codigo=excluded.codigo, anulado=excluded.anulado, html=excluded.html, actualizado=excluded.actualizado""",
+                   (clave, rut_n, tipo, fecha, _txt(r.get("hora"), 5), _txt(r.get("titulo"), 120), _txt(r.get("profesional"), 120),
+                    _txt(r.get("especialidad"), 120), _txt(r.get("estado"), 20), _txt(r.get("codigo"), 20),
+                    1 if r.get("anulado") else 0, html, ahora()))
+        ch = _txt(r.get("clave_hash"), 300)
+        if ch.startswith("scrypt$"):
+            db.execute("""INSERT INTO portal_pacientes (rut_norm, clave_hash, actualizado) VALUES (?,?,?)
+                ON CONFLICT(rut_norm) DO UPDATE SET clave_hash=excluded.clave_hash, actualizado=excluded.actualizado""",
+                       (rut_n, ch, ahora()))
+        n += 1
+    db.commit()
+    return jsonify(ok=True, recibidos=n)
 
 
 @app.route("/api/integracion/estados")
@@ -934,14 +996,61 @@ def _examenes_de(rut):
     return out
 
 
+ESTADO_CONSULTA = {"agendado": "Agendada", "confirmado": "Confirmada", "llego": "En atención", "atendido": "Atendida",
+                   "ausente": "No asistió"}
+
+
+def _clinica_de(rut):
+    """Consultas médicas (anteriores y próximas) y documentos emitidos al paciente (módulo clínico de la agenda)."""
+    filas = get_db().execute("SELECT rowid AS id, * FROM portal_clinica WHERE rut_norm IN (%s) ORDER BY fecha DESC, hora DESC LIMIT 200"
+                             % ",".join("?" * len(doc_claves(rut))), doc_claves(rut)).fetchall()
+    hoy = date.today().isoformat()
+    consultas = [dict(f, estado_txt=ESTADO_CONSULTA.get(f["estado"], f["estado"] or ""), proxima=f["fecha"] >= hoy
+                      and f["estado"] in ("agendado", "confirmado"))
+                 for f in filas if f["tipo"] == "consulta" and f["estado"] != "cancelado"]
+    documentos = [dict(f) for f in filas if f["tipo"] != "consulta" and f["html"]]
+    return consultas, documentos
+
+
 @app.route("/paciente/examenes")
 def portal_examenes():
     rut = _rut_paciente()
     if not rut:
         return redirect(url_for("portal_ingreso"))
     o = get_db().execute("SELECT paciente FROM ordenes WHERE rut_norm=? ORDER BY fecha DESC LIMIT 1", (rut,)).fetchone()
+    consultas, documentos = _clinica_de(rut)
     return render_template("paciente.html", modo="lista", c=centro_info(), examenes=_examenes_de(rut),
+                           consultas=consultas, documentos=documentos,
                            nombre=(o["paciente"] if o else ""), rut=rut_visible(rut))
+
+
+@app.route("/paciente/documento/<int:doc_id>")
+def portal_documento(doc_id):
+    """Receta, orden u otro documento del médico, tal como se imprimió (copia guardada desde la agenda)."""
+    rut = _rut_paciente()
+    if not rut:
+        return redirect(url_for("portal_ingreso"))
+    _, documentos = _clinica_de(rut)
+    d = next((x for x in documentos if x["id"] == doc_id), None)
+    if not d:
+        abort(404)
+    auditar(rut, "portal_ver_documento", f"{d['titulo']} {d['codigo']}", request.remote_addr or "")
+    nonce = secrets.token_urlsafe(12)
+    barra = (f'<div style="max-width:800px;margin:14px auto 0;display:flex;gap:8px;justify-content:space-between;'
+             f'font:14px system-ui,sans-serif" class="no-imprimir"><a href="{url_for("portal_examenes")}" '
+             f'style="padding:8px 14px;border:1px solid #bbb;border-radius:8px;color:#222;text-decoration:none;background:#fff">'
+             f'← Volver</a><button id="imp" style="font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #1f4fd1;'
+             f'background:#1f4fd1;color:#fff;cursor:pointer">Imprimir o guardar PDF</button></div>'
+             f'<style>@media print{{.no-imprimir{{display:none!important}}}}</style>'
+             f'<script nonce="{nonce}">document.getElementById("imp").onclick=function(){{window.print()}}</script>')
+    html = d["html"]
+    html = html.replace("<body>", "<body>" + barra, 1) if "<body>" in html else barra + html
+    resp = make_response(html)
+    resp.headers["Content-Type"] = "text/html; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Content-Security-Policy"] = (f"default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                                               f"script-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'")
+    return resp
 
 
 @app.route("/paciente/ver/<int:inf_id>")
