@@ -25,10 +25,12 @@ def login():
         clave = request.form.get("clave", "")
         db = get_db()
         hace15 = (datetime.now() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
-        fallos = db.execute(
-            "SELECT COUNT(*) FROM auditoria WHERE accion='login_fallido' AND (usuario=? OR ip=?) AND ts>?",
-            (usuario, ip(), hace15)).fetchone()[0]
-        if fallos >= 8:
+        # Freno a la fuerza bruta: 8 fallos del mismo usuario, o 40 desde la misma IP. En un centro todos
+        # salen a internet por la misma IP: con un límite bajo por IP, una persona equivocándose bloqueaba a todos.
+        f_usuario, f_ip = db.execute(
+            "SELECT COALESCE(SUM(usuario=?),0), COALESCE(SUM(ip=?),0) FROM auditoria WHERE accion='login_fallido' AND ts>?",
+            (usuario, ip(), hace15)).fetchone()
+        if f_usuario >= 8 or f_ip >= 40:
             flash("Demasiados intentos. Espera 15 minutos.", "error")
             return render_template("login.html"), 429
         u = db.execute("SELECT * FROM usuarios WHERE lower(usuario)=? AND activo=1", (usuario,)).fetchone()

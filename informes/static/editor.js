@@ -133,9 +133,11 @@
   function pintarFrases() {
     const q = norm(buscar.value);
     const vis = frases.filter(f => !q || norm(f.titulo + ' ' + f.texto + ' ' + f.atajo).includes(q));
+    // Texto de las frases escapado: lo escribe cualquier usuario con permiso de frases
+    const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
     const grupo = tipo => vis.filter(f => f.tipo === tipo).map(f =>
-      `<button type="button" class="frase" data-id="${f.id}" title="${f.texto.replace(/"/g, '&quot;')}">
-        ${f.atajo ? `<span class="atajo">.${f.atajo}</span>` : ''}${f.titulo}</button>`).join('');
+      `<button type="button" class="frase" data-id="${esc(f.id)}" title="${esc(f.texto)}">
+        ${f.atajo ? `<span class="atajo">.${esc(f.atajo)}</span>` : ''}${esc(f.titulo)}</button>`).join('');
     lista.innerHTML = `<div><h3>Hallazgos</h3>${grupo('hallazgo') || '<p class="peq suave">Sin resultados</p>'}</div>
       <div><h3>Conclusiones</h3>${grupo('conclusion') || '<p class="peq suave">Sin resultados</p>'}</div>`;
   }
