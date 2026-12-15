@@ -76,11 +76,9 @@ class Orthanc:
         return r.json() if r is not None else None
 
     # ---- estudios ----
-    def buscar_estudios(self, desde=None, hasta=None, texto="", modalidad="", limite=300, solicitante="",
-                        desc_desde=None, desc_hasta=None):
+    def buscar_estudios(self, desde=None, hasta=None, texto="", modalidad="", limite=300, solicitante=""):
         """Busca estudios por rango de fechas (YYYYMMDD), texto (nombre, RUT, N° examen o descripción) y modalidad.
-        Nombre/RUT/N° examen buscan en todo el archivo; la descripción del estudio se busca dentro del
-        período desc_desde–desc_hasta (así «TÓRAX» trae los más recientes y no 300 al azar del archivo)."""
+        La descripción se busca en todo el archivo, trayendo primero los más recientes."""
         base = {}
         if desde or hasta:
             base["StudyDate"] = f"{desde or ''}-{hasta or ''}"
@@ -101,24 +99,33 @@ class Orthanc:
             if alnum:
                 consultas.append(dict(base, PatientID="*" + "*".join(alnum) + "*"))
             consultas.append(dict(base, AccessionNumber=texto))
-            # Descripción del estudio (ej. «TC cerebro», «eco abdominal»), dentro del período elegido
-            desc = dict(base, StudyDescription=f"*{larga}*")
-            if desc_desde or desc_hasta:
-                desc["StudyDate"] = f"{desc_desde or ''}-{desc_hasta or ''}"
-            consultas.append(desc)
+            # Descripción del estudio (ej. «TC cerebro», «eco abdominal»), en todo el archivo
+            consultas.append(dict(base, StudyDescription=f"*{larga}*"))
         else:
             consultas.append(base)
 
         vistos, resultado = set(), []
         for q in consultas:
-            res = self.post_json("/tools/find", {
+            pedido = {
                 "Level": "Study",
                 "Query": q,
                 "Expand": True,
                 "CaseSensitive": False,
                 "RequestedTags": ["ModalitiesInStudy"],
                 "Limit": limite,
-            }) or []
+            }
+            if "StudyDescription" in q:
+                # Una descripción puede calzar con miles de estudios: pedir primero los más recientes
+                try:
+                    res = self.post_json("/tools/find", dict(pedido, OrderBy=[
+                        {"Type": "DicomTag", "Key": "StudyDate", "Direction": "DESC"}])) or []
+                except OrthancError:
+                    # Orthanc sin OrderBy: traer más y ordenar acá
+                    res = self.post_json("/tools/find", dict(pedido, Limit=max(limite, 3000))) or []
+                    res.sort(key=lambda e: e.get("MainDicomTags", {}).get("StudyDate", ""), reverse=True)
+                    res = res[:limite]
+            else:
+                res = self.post_json("/tools/find", pedido) or []
             for est in res:
                 if est["ID"] in vistos:
                     continue
