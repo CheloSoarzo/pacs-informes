@@ -76,8 +76,11 @@ class Orthanc:
         return r.json() if r is not None else None
 
     # ---- estudios ----
-    def buscar_estudios(self, desde=None, hasta=None, texto="", modalidad="", limite=300, solicitante=""):
-        """Busca estudios por rango de fechas (YYYYMMDD), texto (nombre o ID) y modalidad."""
+    def buscar_estudios(self, desde=None, hasta=None, texto="", modalidad="", limite=300, solicitante="",
+                        desc_desde=None, desc_hasta=None):
+        """Busca estudios por rango de fechas (YYYYMMDD), texto (nombre, RUT, N° examen o descripción) y modalidad.
+        Nombre/RUT/N° examen buscan en todo el archivo; la descripción del estudio se busca dentro del
+        período desc_desde–desc_hasta (así «TÓRAX» trae los más recientes y no 300 al azar del archivo)."""
         base = {}
         if desde or hasta:
             base["StudyDate"] = f"{desde or ''}-{hasta or ''}"
@@ -98,6 +101,11 @@ class Orthanc:
             if alnum:
                 consultas.append(dict(base, PatientID="*" + "*".join(alnum) + "*"))
             consultas.append(dict(base, AccessionNumber=texto))
+            # Descripción del estudio (ej. «TC cerebro», «eco abdominal»), dentro del período elegido
+            desc = dict(base, StudyDescription=f"*{larga}*")
+            if desc_desde or desc_hasta:
+                desc["StudyDate"] = f"{desc_desde or ''}-{desc_hasta or ''}"
+            consultas.append(desc)
         else:
             consultas.append(base)
 
@@ -118,9 +126,11 @@ class Orthanc:
                 r = self._resumen(est)
                 if palabras:
                     nombre = _normal(r["paciente_nombre"])
+                    # nombre + descripción: «perez torax» encuentra el tórax de Pérez
+                    texto_est = nombre + " " + _normal(r.get("descripcion") or "")
                     pid = _normal(re.sub(r"[^0-9A-Za-z]", "", r["paciente_id"]))
                     q_id = _normal(re.sub(r"[^0-9A-Za-z]", "", texto))
-                    ok = (all(p in nombre for p in palabras)
+                    ok = (all(p in texto_est for p in palabras)
                           or (q_id and q_id in pid)
                           or _normal(r["accession"]) == _normal(texto))
                     if not ok:

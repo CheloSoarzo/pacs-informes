@@ -142,13 +142,16 @@ def armar_lista(args):
     # Si se busca un paciente, no limitar por fecha
     d = "" if f["q"] else f["desde"].replace("-", "")
     h = "" if f["q"] else f["hasta"].replace("-", "")
+    # La búsqueda por descripción del estudio sí respeta el período
+    desc_d, desc_h = f["desde"].replace("-", ""), f["hasta"].replace("-", "")
     solicitante = ""
     if solo_solicitados(u):
         palabras = (u["filtro_solicitante"] or "").replace("^", " ").split()
         solicitante = max(palabras, key=len) if palabras else ""
         # Médico solicitante: los exámenes a los que se le dio acceso + los que lo
         # nombran como solicitante (si tiene su nombre configurado)
-        estudios = [e for e in pacs.buscar_estudios(d, h, f["q"], f["modalidad"], solicitante=solicitante)
+        estudios = [e for e in pacs.buscar_estudios(d, h, f["q"], f["modalidad"], solicitante=solicitante,
+                                                   desc_desde=desc_d, desc_hasta=desc_h)
                     if ve_estudio(u, e)] if solicitante else []
         vistos = {e["id"] for e in estudios}
         q_txt, q_id = _normal(f["q"]), re.sub(r"[^0-9A-Za-z]", "", f["q"]).upper()
@@ -163,14 +166,20 @@ def armar_lista(args):
             # sin búsqueda por paciente, respetar el período elegido (Hoy, Ayer, Desde/Hasta)
             if not f["q"] and not (d <= (e["fecha_raw"] or "") <= h):
                 continue
-            if f["q"] and not (all(p in _normal(e["paciente_nombre"]) for p in q_txt.split())
+            nom = _normal(e["paciente_nombre"])
+            por_nombre = all(p in nom for p in q_txt.split())
+            # por descripción (o nombre + descripción): solo dentro del período
+            por_desc = (all(p in nom + " " + _normal(e.get("descripcion") or "") for p in q_txt.split())
+                        and desc_d <= (e["fecha_raw"] or "") <= desc_h)
+            if f["q"] and not (por_nombre or por_desc
                                or (q_id and q_id in re.sub(r"[^0-9A-Za-z]", "", e["paciente_id"]).upper())
                                or f["q"].strip() == e["accession"]):
                 continue
             estudios.append(e)
             vistos.add(eid)
     else:
-        estudios = [e for e in pacs.buscar_estudios(d, h, f["q"], f["modalidad"], solicitante=solicitante)
+        estudios = [e for e in pacs.buscar_estudios(d, h, f["q"], f["modalidad"], solicitante=solicitante,
+                                                   desc_desde=desc_d, desc_hasta=desc_h)
                     if ve_estudio(u, e)]
 
     ids = [e["id"] for e in estudios]
