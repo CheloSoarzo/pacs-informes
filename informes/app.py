@@ -29,6 +29,7 @@ import rutas_equipos  # noqa: F401,E402
 import integracion  # noqa: F401,E402  (agenda: órdenes, worklist y portal del paciente)
 import cd_paciente  # noqa: F401,E402  (CD/DVD del paciente con visor)
 import medicos_solicitantes  # noqa: F401,E402  (acceso de médicos solicitantes a sus exámenes)
+import clinica_entrada  # noqa: F401,E402  (médicos de atención: entran desde la ficha clínica de la agenda)
 import horos  # noqa: F401,E402  (nodos DICOM y «Abrir en Horos / OsiriX»)
 import pwa  # noqa: F401,E402  (portal del paciente instalable como app)
 import biometria  # noqa: F401,E402  (portal del paciente: entrar con huella o cara)

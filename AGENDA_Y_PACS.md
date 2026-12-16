@@ -251,6 +251,30 @@ el acceso. Lo que sigue sirve para dar acceso a mano desde el PACS (por ejemplo,
 4. **Otro médico (sin acceso):** en la misma lista, «✎ Otro médico (escribir el nombre)…». Se escribe el nombre y
    queda como médico solicitante del examen y del informe (si aún no está validado), sin usuario ni acceso.
 
+## Médicos de atención: imágenes desde la ficha clínica (sin otra clave)
+
+Para los médicos que atienden con la ficha clínica de la agenda (módulo «Ficha clínica y médicos»):
+
+1. En la ficha del paciente, pestaña **Exámenes**, el médico toca **«Ver todo su historial de imágenes»** o
+   «Ver imágenes» / «Ver informe» junto a un examen. Se abre el PACS en la ficha del paciente, **sin pedir clave**.
+2. Ve **todos los exámenes de imágenes de ese paciente**, de cualquier fecha (también los anteriores a la agenda),
+   con el visor y el informe recién cuando está validado. No ve a otros pacientes del centro.
+3. Solo puede abrir pacientes que tienen o tuvieron hora en su agenda, o que él atendió (la misma regla de la
+   ficha clínica). Recepción y los demás usuarios de la agenda no tienen este botón.
+
+**Una sola cuenta por médico.** En la agenda, **Administrador → Profesionales**, campo **«Su usuario en el PACS»**:
+- si el médico **ya tiene cuenta** en el PACS (médico solicitante), elígela: la ficha clínica usa esa misma cuenta.
+  Sigue viendo lo que se le asigna, como siempre, y además el historial de los pacientes que atiende;
+- si **no tiene**, déjalo en «no tiene (se crea sola)»: el PACS le crea un usuario `ficha-<n°>` con el perfil
+  **«Médicos de atención»** (solo «Ver imágenes») la primera vez, sin clave (no puede entrar por el login normal).
+
+Cómo funciona por dentro: la agenda firma un pase con `INTEGRACION_TOKEN` (médico, su cuenta del PACS si la tiene,
+RUT del paciente; vence en 2 minutos y sirve una sola vez). Solo se aceptan cuentas de médicos solicitantes, nunca
+de administrador. Para quitarle el acceso, desactiva su usuario en **Administración → Usuarios** del PACS. Cada entrada queda en la auditoría del PACS
+(«entrada_ficha_clinica») y de la ficha clínica («ver_imagenes»).
+
+Los médicos solicitantes externos y los usuarios que ya existían no cambian.
+
 ## Agenda: colores de estado y cargar respaldo
 
 - **Usuarios por agenda:** en Usuarios, cada usuario (no administrador) tiene casillas TC / RX / ECO con las agendas

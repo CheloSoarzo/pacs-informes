@@ -24,7 +24,7 @@ def medicos_solicitantes():
     """Usuarios activos con perfil de médico solicitante (para la lista desplegable)."""
     return get_db().execute(
         "SELECT u.id, u.nombre, u.usuario, u.filtro_solicitante FROM usuarios u JOIN perfiles p ON p.id=u.perfil_id "
-        "WHERE u.activo=1 AND p.solo_solicitados=1 ORDER BY u.nombre").fetchall()
+        "WHERE u.activo=1 AND p.solo_solicitados=1 AND p.clave!='medicos_atencion' ORDER BY u.nombre").fetchall()
 
 
 def accesos_de(estudio_id):

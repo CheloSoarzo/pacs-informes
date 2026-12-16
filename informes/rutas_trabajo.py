@@ -148,8 +148,12 @@ def armar_lista(args):
         solicitante = max(palabras, key=len) if palabras else ""
         # Médico solicitante: los exámenes a los que se le dio acceso + los que lo
         # nombran como solicitante (si tiene su nombre configurado)
-        estudios = [e for e in pacs.buscar_estudios(d, h, f["q"], f["modalidad"], solicitante=solicitante)
-                    if ve_estudio(u, e)] if solicitante else []
+        # Médico de atención (ficha clínica): además, todos los exámenes de los pacientes que atiende
+        from clinica_entrada import ruts_de
+        atencion = bool(ruts_de(u))
+        estudios = [e for e in pacs.buscar_estudios(d, h, f["q"], f["modalidad"], solicitante=solicitante,
+                                                    limite=2000 if atencion and not f["q"] else 300)
+                    if ve_estudio(u, e)] if (solicitante or atencion) else []
         vistos = {e["id"] for e in estudios}
         q_txt, q_id = _normal(f["q"]), re.sub(r"[^0-9A-Za-z]", "", f["q"]).upper()
         for eid in (_accesos(u) + estudios_por_nombre_solicitante(u))[:400]:

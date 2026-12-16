@@ -54,6 +54,9 @@ DESCRIPCION = {c: d for _, c, d in CATALOGO}
 DESC_SOLICITANTES = ("Médicos que solicitan exámenes: ven solo los exámenes a los que se les da acceso "
                      "(o donde figuran como solicitantes), con su informe validado.")
 
+DESC_ATENCION = ("Médicos de la ficha clínica de la agenda: entran desde la ficha con «Ver imágenes», sin clave, "
+                 "y ven todos los exámenes de los pacientes que atienden, con su informe validado.")
+
 # Perfiles iniciales (copiados de la organización que usabas en pacs4me)
 _RADIOLOGO = ["visor", "descargar", "exportar", "notas", "datos_contacto", "dictar", "dictados_escuchar",
               "dictados_anular", "ver_borrador", "redactar", "firmar", "firmar_lote", "rectificar", "links",
@@ -83,6 +86,7 @@ PERFILES_INICIALES = [
      _RECEPCION + ["entregas_anular", "descargar"], 0),
     ("medicos_consulta", "Médicos solicitantes", DESC_SOLICITANTES,
      ["visor", "descargar"], 1),
+    ("medicos_atencion", "Médicos de atención", DESC_ATENCION, ["visor"], 1),
 ]
 
 # Permisos agregados en versiones posteriores: al actualizar, se suman a los perfiles iniciales que los
@@ -194,6 +198,13 @@ def ve_estudio(u, est):
         eid = est.get("id") or est.get("estudio_id")
         if eid and eid in _accesos(u):
             return True
+        if est.get("paciente_id"):
+            # Médico que atiende con la ficha clínica: todos los exámenes de sus pacientes (ver clinica_entrada.py)
+            from clinica_entrada import ruts_de
+            from integracion import doc_base, doc_norm
+            ruts = ruts_de(u)
+            if ruts and doc_base(doc_norm(est["paciente_id"])) in {doc_base(r) for r in ruts}:
+                return True
         filtro = [p for p in _normal(u["filtro_solicitante"] or "").replace("^", " ").split() if p]
         if not filtro:
             return False
