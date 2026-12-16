@@ -108,6 +108,9 @@ def preparar_db():
     # medico_id: médico solicitante elegido en la agenda (usuario del PACS con acceso); 0 = escrito a mano
     if "medico_id" not in cols:
         con.execute("ALTER TABLE ordenes ADD COLUMN medico_id INTEGER DEFAULT 0")
+    # vistos: cuándo vio el paciente cada sección del portal (para marcar lo nuevo en los accesos)
+    if "vistos" not in {r[1] for r in con.execute("PRAGMA table_info(portal_pacientes)")}:
+        con.execute("ALTER TABLE portal_pacientes ADD COLUMN vistos TEXT DEFAULT ''")
     # datos: contenido del documento clínico para armar su PDF en el portal
     if "datos" not in {r[1] for r in con.execute("PRAGMA table_info(portal_clinica)")}:
         con.execute("ALTER TABLE portal_clinica ADD COLUMN datos TEXT DEFAULT ''")
@@ -1021,16 +1024,58 @@ def _clinica_de(rut):
     return consultas, documentos
 
 
+SECCIONES_PORTAL = {
+    "examenes": "Mis exámenes", "recetas": "Recetas", "ordenes": "Órdenes de exámenes",
+    "documentos": "Certificados e indicaciones", "horas": "Mis horas",
+}
+GRUPO_DOC = {"receta": "recetas", "orden": "ordenes", "interconsulta": "ordenes", "certificado": "documentos",
+             "indicaciones": "documentos"}
+
+
 @app.route("/paciente/examenes")
 def portal_examenes():
     rut = _rut_paciente()
     if not rut:
         return redirect(url_for("portal_ingreso"))
-    o = get_db().execute("SELECT paciente FROM ordenes WHERE rut_norm=? ORDER BY fecha DESC LIMIT 1", (rut,)).fetchone()
+    db = get_db()
+    o = db.execute("SELECT paciente FROM ordenes WHERE rut_norm=? ORDER BY fecha DESC LIMIT 1", (rut,)).fetchone()
+    examenes = _examenes_de(rut)
     consultas, documentos = _clinica_de(rut)
-    return render_template("paciente.html", modo="lista", c=centro_info(), examenes=_examenes_de(rut),
-                           consultas=consultas, documentos=documentos,
-                           nombre=(o["paciente"] if o else ""), rut=rut_visible(rut))
+    for d in documentos:
+        d["grupo"] = GRUPO_DOC.get(d["tipo"], "documentos")
+    # Con recetas, órdenes u horas médicas el portal se ordena en un inicio con accesos (como una app);
+    # solo con exámenes de imágenes se ve como siempre: la lista de exámenes
+    clinico = bool(consultas or documentos)
+    seccion = request.args.get("s", "")
+    seccion = seccion if clinico and seccion in SECCIONES_PORTAL else ("inicio" if clinico else "")
+    # Lo nuevo de cada sección desde la última vez que el paciente la abrió
+    fila = db.execute("SELECT vistos FROM portal_pacientes WHERE rut_norm=?", (rut,)).fetchone()
+    try:
+        vistos = json.loads(fila["vistos"] or "{}") if fila else {}
+    except ValueError:
+        vistos = {}
+    hoy = date.today().isoformat()
+    nuevos = {"examenes": sum(1 for e in examenes if e["estado"] == "listo" and (e.get("firmado_en") or "") > vistos.get("examenes", "")),
+              "horas": sum(1 for h in consultas if h["proxima"])}
+    for g in ("recetas", "ordenes", "documentos"):
+        nuevos[g] = sum(1 for d in documentos if d["grupo"] == g and not d["anulado"]
+                        and f"{d['fecha']} {d['hora'] or '00:00'}" > vistos.get(g, ""))
+    if seccion in SECCIONES_PORTAL and seccion != "horas":
+        nuevos[seccion] = 0          # al abrir la sección, lo nuevo queda visto
+    if seccion in SECCIONES_PORTAL and fila is not None:
+        vistos[seccion] = ahora()
+        db.execute("UPDATE portal_pacientes SET vistos=? WHERE rut_norm=?", (json.dumps(vistos), rut))
+        db.commit()
+    # Próxima hora (examen agendado o consulta médica)
+    proximas = [{"fecha": e["fecha"], "hora": e["hora"] or "", "titulo": e["examen"], "detalle": "Examen de imágenes"}
+                for e in examenes if e["estado"] == "agendado" and e["fecha"] >= hoy]
+    proximas += [{"fecha": h["fecha"], "hora": h["hora"] or "", "titulo": h["titulo"], "detalle": h["profesional"]}
+                 for h in consultas if h["proxima"]]
+    proximas.sort(key=lambda x: (x["fecha"], x["hora"]))
+    return render_template("paciente.html", modo="lista", c=centro_info(), examenes=examenes,
+                           consultas=consultas, documentos=documentos, clinico=clinico, seccion=seccion,
+                           secciones=SECCIONES_PORTAL, nuevos=nuevos, proxima=proximas[0] if proximas else None,
+                           n_proximas=len(proximas), nombre=(o["paciente"] if o else ""), rut=rut_visible(rut))
 
 
 @app.route("/paciente/documento/<int:doc_id>")
@@ -1049,7 +1094,7 @@ def portal_documento(doc_id):
     pdf = (f'<a href="{url_for("portal_documento_pdf", doc_id=doc_id)}" style="{btn};background:#1f4fd1;color:#fff">'
            f'Descargar PDF</a>') if d.get("datos") else ""
     barra = (f'<div style="max-width:800px;margin:14px auto 0;padding:0 12px;display:flex;gap:8px;justify-content:space-between;'
-             f'flex-wrap:wrap;font:14px system-ui,sans-serif" class="no-imprimir"><a href="{url_for("portal_examenes")}" '
+             f'flex-wrap:wrap;font:14px system-ui,sans-serif" class="no-imprimir"><a href="{url_for("portal_examenes", s=GRUPO_DOC.get(d["tipo"], "documentos"))}" '
              f'style="padding:8px 14px;border:1px solid #bbb;border-radius:8px;color:#222;text-decoration:none;background:#fff">'
              f'← Volver</a><span style="display:flex;gap:8px">'
              f'<button id="imp" style="{btn};background:#fff;color:#1f4fd1">Imprimir</button>{pdf}</span></div>'

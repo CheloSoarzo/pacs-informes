@@ -79,7 +79,8 @@ clave = meson.post(A + f"/api/citas/{cid}/clave").json()["clave"]
 time.sleep(4)
 s = requests.Session()
 csrf = re.search(r'name="csrf" value="([^"]+)"', s.get(P + "/paciente").text).group(1)
-t = s.post(P + "/paciente", data={"csrf": csrf, "rut": RUT, "clave": clave}).text
+s.post(P + "/paciente", data={"csrf": csrf, "rut": RUT, "clave": clave})
+t = "".join(s.get(P + "/paciente/examenes", params={"s": k}).text for k in ("recetas", "ordenes"))
 ids = re.findall(r'/paciente/documento/(\d+)"', t)
 chk(len(ids) == 2, "la receta y la orden están en el portal")
 chk(all(F[:60] in s.get(P + f"/paciente/documento/{i}").text for i in ids), "en el portal ambos documentos se ven con la firma")

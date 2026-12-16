@@ -85,8 +85,23 @@ chk(s.get(P + "/paciente/documento/1", allow_redirects=False).status_code == 302
 t = s.get(P + "/paciente").text
 csrf = re.search(r'name="csrf" value="([^"]+)"', t).group(1)
 r = s.post(P + "/paciente", data={"csrf": csrf, "rut": P1, "clave": clave})
-t = r.text
-chk("Mis horas médicas" in t and "Recetas y órdenes" in t, "el portal muestra «Recetas y órdenes» y «Mis horas médicas»")
+ini = r.text
+chk("Mis accesos" in ini and "Próxima hora" in ini, "el portal abre en un inicio con la próxima hora y los accesos")
+for k, et in (("examenes", "Exámenes"), ("recetas", "Recetas"), ("ordenes", "Órdenes"), ("documentos", "Certificados"), ("horas", "Mis horas")):
+    chk(f"?s={k}" in ini and et in ini, f"acceso «{et}» en el inicio")
+chk(re.search(r'\?s=recetas">\s*<span class="pt-badge"[^>]*>1<', ini) is not None, "«Recetas» marca 1 nueva")
+chk(re.search(r'\?s=ordenes">\s*<span class="pt-badge"[^>]*>1<', ini) is not None, "«Órdenes» marca 1 nueva (la anulada no cuenta)")
+chk(re.search(r'pt-prox.*?Consulta medicina interna', ini, re.S) is not None, "la próxima hora es su consulta agendada")
+
+
+def todo():
+    return "".join(s.get(P + "/paciente/examenes", params={"s": k}).text for k in ("examenes", "recetas", "ordenes", "documentos", "horas"))
+
+
+t = todo()
+chk("Mis horas" in t and "Recetas" in t, "cada sección se abre en su propia página")
+ini2 = s.get(P + "/paciente/examenes").text
+chk(re.search(r'\?s=recetas">\s*<span class="pt-badge"', ini2) is None, "después de abrir «Recetas», ya no marca nuevas")
 chk("Dra. Paula Vera" in t and "Consulta medicina interna" in t, "cada hora muestra especialidad y profesional")
 fechas = lambda n: f"{d(n)[8:10]}/{d(n)[5:7]}/{d(n)[:4]}"
 chk(fechas(-20) in t and fechas(-10) in t and fechas(5) in t, "muestra horas anteriores y próximas")
@@ -143,9 +158,8 @@ chk(aud >= 3, f"cada documento visto queda en la auditoría ({aud})")
 meson.put(A + f"/api/citas/{c_futura}", json={"fecha": d(5), "hora": "12:00", "equipo": m1, "paciente": "ROSA EJEMPLO FICTICIA", "rut": P1, "estado": "cancelado", "sobrecupo": True})
 med.post(A + f"/api/clinica/documentos/{orden['id']}/anular", json={"motivo": "Cambio de exámenes"})
 time.sleep(3)
-t = s.get(P + "/paciente/examenes").text
+t = todo()
 chk(fechas(5) not in t, "al cancelar una hora, desaparece del portal")
 chk(t.count("Anulado") == 2, "al anular la orden, el portal la marca anulada")
-# paciente sin nada del módulo clínico: portal igual que antes
-chk("Aún no hay exámenes" not in t, "con horas médicas no muestra «Aún no hay exámenes»")
+chk("Aún no hay exámenes" not in s.get(P + "/paciente/examenes").text, "el inicio no muestra «Aún no hay exámenes»")
 print("\nFALLAS:", fallas)

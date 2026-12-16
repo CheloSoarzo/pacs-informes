@@ -37,7 +37,8 @@ def cita(eq, hora, pac, rut, valor=25000):
 def portal(rut, clave):
     s = requests.Session()
     csrf = re.search(r'name="csrf" value="([^"]+)"', s.get(P + "/paciente").text).group(1)
-    return s.post(P + "/paciente", data={"csrf": csrf, "rut": rut, "clave": clave}).text
+    t = s.post(P + "/paciente", data={"csrf": csrf, "rut": rut, "clave": clave}).text
+    return t + (s.get(P + "/paciente/examenes", params={"s": "examenes"}).text if "Mis accesos" in t else "")
 
 
 RUT = "17.111.222-2"
@@ -63,7 +64,7 @@ chk(vistas >= 7, f"cada impresión de la clave queda registrada ({vistas})")
 # 4. Con esa clave entra al portal y ve exámenes y horas médicas
 time.sleep(4)
 t = portal(RUT, clave)
-chk("Mis horas médicas" in t and "RX TORAX" in t.upper(), "con esa clave entra al portal: ve su examen y sus horas médicas")
+chk("Mis horas" in t and "RX TORAX" in t.upper(), "con esa clave entra al portal: ve su examen y sus horas médicas")
 # 5. Paciente sin clave (no ha pagado): la hoja crea la clave
 c4 = cita(m1, "17:30", "MANUEL SIN CLAVE DEMO", "16.987.654-1")
 h4 = a.get(A + f"/api/citas/{c4}/hoja").json()
@@ -76,7 +77,7 @@ con.commit()
 h5 = a.get(A + f"/api/citas/{c1}/hoja").json()
 chk(h5["clave"] and h5["nueva"] and h5["clave"] != clave, "clave antigua irrecuperable: la hoja sale con una clave nueva")
 time.sleep(4)
-chk("Mis horas médicas" in portal(RUT, h5["clave"]), "la clave nueva entra al portal")
+chk("Mis horas" in portal(RUT, h5["clave"]), "la clave nueva entra al portal")
 chk("Mis horas médicas" not in portal(RUT, clave), "la antigua ya no sirve")
 # 7. Sin RUT: no hay clave
 c6 = cita(m1, "18:00", "SIN DOCUMENTO", "")

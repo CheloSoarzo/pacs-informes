@@ -17,7 +17,7 @@
     {% if logo_url %}<span class="pt-logo"><img src="{{ logo_url }}" alt="{{ c.nombre }}"></span>{% endif %}
     <div class="pt-centro">
       <div class="pt-nombre">{{ c.nombre }}</div>
-      <div class="pt-sub">Mis exámenes en línea</div>
+      <div class="pt-sub">{{ "Mi portal de paciente" if clinico else "Mis exámenes en línea" }}</div>
     </div>
   </div>
 </header>
@@ -73,7 +73,7 @@
       <button class="btn pt-salir" type="submit">Salir</button>
     </form>
   </section>
-  {% if examenes %}
+  {% if examenes and not clinico %}
   <div class="pt-resumen">
     {% if listos %}<span class="r-listo"><b>{{ listos }}</b> informe{{ 's' if listos != 1 }} listo{{ 's' if listos != 1 }}</span>{% endif %}
     {% if proceso %}<span class="r-proceso"><b>{{ proceso }}</b> en proceso</span>{% endif %}
@@ -81,6 +81,7 @@
   </div>
   {% endif %}
 
+  {% if not clinico or seccion == 'inicio' %}
   {% include "_app_pacientes_instalar.html" %}
   <div class="pt-bio" id="bio-activar" data-rut="{{ rut }}" hidden>
     <div class="pt-bio-off">
@@ -95,6 +96,47 @@
     </div>
     <p class="pt-bio-msg" hidden></p>
   </div>
+  {% endif %}
+
+  {% set iconos = {
+      'examenes': '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+      'recetas': '<rect x="7" y="7" width="10" height="14" rx="2"/><path d="M9 3h6v4H9zM10 14h4M12 12v4"/>',
+      'ordenes': '<path d="M9 3h6l1 2h3v16H5V5h3z"/><path d="M9 11h6M9 15h6"/>',
+      'documentos': '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13l2 2 4-4"/>',
+      'horas': '<rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 9h18M8 2v4M16 2v4M8 14h3"/>'} %}
+  {% if clinico and seccion == 'inicio' %}
+  {# ---------- Inicio: próxima hora y accesos ---------- #}
+  <section class="pt-tarjeta pt-prox">
+    {% if proxima %}
+    <div class="pt-prox-eti">Próxima hora{% if n_proximas > 1 %} <span>· {{ n_proximas }} agendadas</span>{% endif %}</div>
+    <div class="pt-prox-fila">
+      <div class="pt-prox-dia"><b>{{ proxima.fecha[8:10] }}</b>{{ ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][proxima.fecha[5:7]|int - 1] }}</div>
+      <div><div class="t">{{ proxima.titulo }}</div>
+        <div class="f">{{ proxima.fecha[8:10] }}/{{ proxima.fecha[5:7] }}/{{ proxima.fecha[:4] }}{% if proxima.hora %} · {{ proxima.hora }} h{% endif %}{% if proxima.detalle %} · {{ proxima.detalle }}{% endif %}</div></div>
+    </div>
+    {% else %}
+    <div class="pt-ico-grande" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></div>
+    <div class="pt-prox-vacia"><b>Sin horas agendadas</b>{% if c.telefono %}Para agendar, llame al {{ c.telefono }}.{% else %}Por ahora no tiene horas agendadas.{% endif %}</div>
+    {% endif %}
+  </section>
+
+  <h2 class="pt-seccion">Mis accesos</h2>
+  <nav class="pt-accesos" aria-label="Mis accesos">
+    {% for k, titulo in secciones.items() %}
+    {% if k == 'examenes' or k == 'horas' or documentos|selectattr('grupo','equalto',k)|list %}
+    <a class="pt-acceso" href="{{ url_for('portal_examenes', s=k) }}">
+      {% if nuevos[k] %}<span class="pt-badge" aria-label="{{ nuevos[k] }} {{ 'próximas' if k == 'horas' else 'nuevos' }}">{{ nuevos[k] }}</span>{% endif %}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ iconos[k]|safe }}</svg>
+      <span>{{ {'examenes':'Exámenes','recetas':'Recetas','ordenes':'Órdenes','documentos':'Certificados','horas':'Mis horas'}[k] }}</span>
+    </a>
+    {% endif %}
+    {% endfor %}
+  </nav>
+  {% elif clinico %}
+  <div class="pt-sec-cab"><a href="{{ url_for('portal_examenes') }}" class="pt-volver">← Inicio</a><h2>{{ secciones[seccion] }}</h2></div>
+  {% endif %}
+
+  {% if not clinico or seccion == 'examenes' %}
   <div style="height:12px"></div>
   {% for e in examenes %}
   {% set paso = 3 if e.estado == 'listo' else (2 if e.estado == 'proceso' else 1) %}
@@ -121,17 +163,17 @@
     <p class="pt-nota">Cuando el médico radiólogo firme el informe, aparecerá aquí para verlo y descargarlo.</p>
     {% endif %}
   </article>
-  {% else %}{% if not consultas and not documentos %}
+  {% else %}
   <div class="pt-tarjeta pt-vacio">
     <div class="pt-ico-grande" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></div>
     Aún no hay exámenes asociados a su RUT o pasaporte.
-  </div>{% endif %}
+  </div>
   {% endfor %}
+  {% endif %}
 
   {# Módulo clínico: recetas y órdenes del médico, y horas médicas (anteriores y próximas) #}
-  {% if documentos %}
-  <h2 class="pt-seccion" id="documentos">Recetas y órdenes</h2>
-  {% for d in documentos %}
+  {% if seccion in ('recetas', 'ordenes', 'documentos') %}
+  {% for d in documentos if d.grupo == seccion %}
   <article class="pt-examen pt-doc{{ ' e-anulado' if d.anulado else '' }}">
     <div class="pt-ex-cab">
       <span class="pt-equipo eq-doc" aria-hidden="true">{{ {'receta':'℞','orden':'EX','certificado':'CM','interconsulta':'IC','indicaciones':'IN'}.get(d.tipo, 'DOC') }}</span>
@@ -144,11 +186,12 @@
     <div class="acc"><a class="btn pt-boton pt-sec" href="{{ url_for('portal_documento', doc_id=d.id) }}">Ver</a>
       {% if d.datos and not d.anulado %}<a class="btn prim pt-boton" href="{{ url_for('portal_documento_pdf', doc_id=d.id) }}">Descargar PDF</a>{% endif %}</div>
   </article>
+  {% else %}
+  <div class="pt-tarjeta pt-vacio">Aún no hay documentos en esta sección.</div>
   {% endfor %}
   {% endif %}
 
-  {% if consultas %}
-  <h2 class="pt-seccion" id="consultas">Mis horas médicas</h2>
+  {% if seccion == 'horas' %}
   {% for h in consultas %}
   <article class="pt-examen pt-hora {{ 'e-agendado' if h.proxima else ('e-listo' if h.estado == 'atendido' else 'e-pasada') }}">
     <div class="pt-ex-cab">
@@ -160,7 +203,20 @@
       <span class="estado {{ 'agendado' if h.proxima else ('listo' if h.estado == 'atendido' else 'pasada') }}">{{ h.estado_txt }}</span>
     </div>
   </article>
+  {% else %}
+  <div class="pt-tarjeta pt-vacio">Aún no hay horas médicas registradas.</div>
   {% endfor %}
+  {% endif %}
+
+  {% if clinico %}
+  {# Barra inferior como en una app #}
+  <nav class="pt-barra" aria-label="Secciones">
+    {% for k, et in [('inicio','Inicio'),('examenes','Exámenes'),('recetas','Recetas'),('ordenes','Órdenes'),('horas','Horas')] %}
+    <a href="{{ url_for('portal_examenes', s=k) if k != 'inicio' else url_for('portal_examenes') }}" class="{{ 'act' if seccion == k }}"{% if seccion == k %} aria-current="page"{% endif %}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ ({'inicio':'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'}.get(k) or iconos[k])|safe }}</svg>
+      {{ et }}{% if k != 'inicio' and nuevos[k] and k != 'horas' %}<i aria-hidden="true"></i>{% endif %}</a>
+    {% endfor %}
+  </nav>
   {% endif %}
   {% endif %}
 </main>
