@@ -141,7 +141,8 @@
       </div>
       {% if d.anulado %}<span class="estado anulado">Anulado</span>{% endif %}
     </div>
-    <div class="acc"><a class="btn pt-boton pt-sec" href="{{ url_for('portal_documento', doc_id=d.id) }}">Ver{{ ' e imprimir' if not d.anulado }}</a></div>
+    <div class="acc"><a class="btn pt-boton pt-sec" href="{{ url_for('portal_documento', doc_id=d.id) }}">Ver</a>
+      {% if d.datos and not d.anulado %}<a class="btn prim pt-boton" href="{{ url_for('portal_documento_pdf', doc_id=d.id) }}">Descargar PDF</a>{% endif %}</div>
   </article>
   {% endfor %}
   {% endif %}

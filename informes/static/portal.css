@@ -139,3 +139,4 @@ body.pt {
 .pt-examen.pt-hora { padding: 12px 16px; }
 .pt .estado.anulado { background: #FEE2E2; color: #B91C1C; }
 .pt .estado.pasada { background: #F1F5F9; color: #475569; }
+.pt-doc .acc { display: flex; gap: 10px; }

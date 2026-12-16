@@ -95,24 +95,46 @@ chk(fechas(6) not in t, "las horas canceladas no aparecen")
 chk("Receta médica" in t and "Orden de exámenes" in t, "lista la receta y la orden")
 chk("Anulado" in t, "el certificado anulado aparece marcado como anulado")
 chk("OTRO PACIENTE" not in t and "Otro Paciente" not in t, "no muestra nada de otro paciente")
-ids = [int(x) for x in re.findall(r'/paciente/documento/(\d+)', t)]
+ids = [int(x) for x in re.findall(r'/paciente/documento/(\d+)"', t)]
 chk(len(ids) == 3, f"tres documentos con su botón Ver ({len(ids)})")
 docs = {i: s.get(P + f"/paciente/documento/{i}") for i in ids}
 rx = next((v for v in docs.values() if "Losartán" in v.text), None)
 chk(rx is not None and rec["codigo"] in rx.text, "la receta se ve igual que la impresa, con su código de verificación")
-chk(rx is not None and "Imprimir o guardar PDF" in rx.text and "Volver" in rx.text, "tiene botones Volver e Imprimir")
+chk(rx is not None and "Imprimir" in rx.text and "Volver" in rx.text, "tiene botones Volver e Imprimir")
 csp = rx.headers.get("Content-Security-Policy", "") if rx is not None else ""
 chk("default-src 'none'" in csp and "script-src 'nonce-" in csp, "la página del documento tiene una política de seguridad estricta")
 chk(rx is not None and "data:" in csp and "/logos/" not in rx.text, "no depende de archivos de otro dominio")
 ox = next((v for v in docs.values() if "Hemograma" in v.text), None)
 chk(ox is not None and "Perfil lipídico" in ox.text, "la orden muestra los exámenes solicitados")
 chk(any("DOCUMENTO ANULADO" in v.text for v in docs.values()), "el certificado anulado muestra el aviso de anulación")
+# PDF descargable (funciona aunque el navegador no permita imprimir)
+import subprocess, tempfile
+pdfs = re.findall(r'/paciente/documento/(\d+)\.pdf', t)
+chk(len(pdfs) == 2, f"la receta y la orden vigentes tienen botón «Descargar PDF» ({len(pdfs)}); el anulado no")
+chk(all('Descargar PDF' in v.text for v in docs.values() if "DOCUMENTO ANULADO" not in v.text), "la página del documento también ofrece «Descargar PDF»")
+def texto_pdf(i):
+    r = s.get(P + f"/paciente/documento/{i}.pdf")
+    if r.status_code != 200 or not r.content.startswith(b"%PDF"):
+        return r, ""
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+        f.write(r.content); f.flush()
+        return r, subprocess.run(["pdftotext", "-layout", f.name, "-"], capture_output=True, text=True).stdout
+textos = {i: texto_pdf(i) for i in pdfs}
+rxp = next((v for v in textos.values() if "Losartán" in v[1]), None)
+chk(rxp is not None and rxp[0].headers["Content-Type"] == "application/pdf" and "attachment" in rxp[0].headers.get("Content-Disposition", ""),
+    "«Descargar PDF» entrega un PDF real como descarga")
+chk(rxp is not None and rec["codigo"] in rxp[1] and "ROSA EJEMPLO FICTICIA" in rxp[1] and "Paula Vera" in rxp[1] and "Raxio by MSC26" in rxp[1],
+    "el PDF de la receta trae paciente, médica, código de verificación y pie Raxio by MSC26")
+oxp = next((v for v in textos.values() if "Hemograma" in v[1]), None)
+chk(oxp is not None and "Perfil lipídico" in oxp[1], "el PDF de la orden trae los exámenes")
+chk(requests.get(P + f"/paciente/documento/{pdfs[0]}.pdf", allow_redirects=False).status_code == 302, "PDF sin ingresar: pide el ingreso")
 # documento de otro paciente
 import sqlite3, os
 dbp = os.environ.get("DB", "/tmp/run/w/app/informes.db")
 otro = sqlite3.connect(dbp).execute("SELECT rowid FROM portal_clinica WHERE clave=?", (f"doc:{rec2['id']}",)).fetchone()
 chk(otro is not None, "la receta del otro paciente llegó al PACS")
 chk(otro is not None and s.get(P + f"/paciente/documento/{otro[0]}").status_code == 404, "pero esta paciente no puede abrirla (404)")
+chk(otro is not None and s.get(P + f"/paciente/documento/{otro[0]}.pdf").status_code == 404, "ni descargar su PDF (404)")
 chk(s.get(P + "/paciente/documento/999999").status_code == 404, "documento inexistente: 404")
 # auditoría
 aud = sqlite3.connect(dbp).execute("SELECT COUNT(*) FROM auditoria WHERE accion='portal_ver_documento'").fetchone()[0]

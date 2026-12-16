@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS portal_clinica (
     titulo TEXT DEFAULT '', profesional TEXT DEFAULT '', especialidad TEXT DEFAULT '',
     estado TEXT DEFAULT '', codigo TEXT DEFAULT '', anulado INTEGER NOT NULL DEFAULT 0,
     html TEXT DEFAULT '',
+    datos TEXT DEFAULT '',
     actualizado TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_portal_clinica_rut ON portal_clinica(rut_norm);
@@ -107,6 +108,9 @@ def preparar_db():
     # medico_id: médico solicitante elegido en la agenda (usuario del PACS con acceso); 0 = escrito a mano
     if "medico_id" not in cols:
         con.execute("ALTER TABLE ordenes ADD COLUMN medico_id INTEGER DEFAULT 0")
+    # datos: contenido del documento clínico para armar su PDF en el portal
+    if "datos" not in {r[1] for r in con.execute("PRAGMA table_info(portal_clinica)")}:
+        con.execute("ALTER TABLE portal_clinica ADD COLUMN datos TEXT DEFAULT ''")
     # Uniones anteriores (una orden = un estudio) pasan a la tabla de estudios por orden
     con.execute("""INSERT OR IGNORE INTO orden_estudios (estudio_id, accesion, como, unido_en)
         SELECT estudio_id, accesion, 'anterior', actualizado FROM ordenes WHERE estudio_id != ''""")
@@ -319,14 +323,19 @@ def recibir_portal():
         html = str(r.get("html") or "") if tipo != "consulta" else ""
         if len(html) > 800_000:
             html = ""
+        datos_pdf = ""
+        if tipo != "consulta" and isinstance(r.get("datos"), dict):
+            datos_pdf = json.dumps(r["datos"], ensure_ascii=False)
+            if len(datos_pdf) > 200_000:
+                datos_pdf = ""
         db.execute("""INSERT INTO portal_clinica (clave, rut_norm, tipo, fecha, hora, titulo, profesional, especialidad, estado,
-                codigo, anulado, html, actualizado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                codigo, anulado, html, datos, actualizado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(clave) DO UPDATE SET rut_norm=excluded.rut_norm, tipo=excluded.tipo, fecha=excluded.fecha, hora=excluded.hora,
                 titulo=excluded.titulo, profesional=excluded.profesional, especialidad=excluded.especialidad, estado=excluded.estado,
-                codigo=excluded.codigo, anulado=excluded.anulado, html=excluded.html, actualizado=excluded.actualizado""",
+                codigo=excluded.codigo, anulado=excluded.anulado, html=excluded.html, datos=excluded.datos, actualizado=excluded.actualizado""",
                    (clave, rut_n, tipo, fecha, _txt(r.get("hora"), 5), _txt(r.get("titulo"), 120), _txt(r.get("profesional"), 120),
                     _txt(r.get("especialidad"), 120), _txt(r.get("estado"), 20), _txt(r.get("codigo"), 20),
-                    1 if r.get("anulado") else 0, html, ahora()))
+                    1 if r.get("anulado") else 0, html, datos_pdf, ahora()))
         ch = _txt(r.get("clave_hash"), 300)
         if ch.startswith("scrypt$"):
             db.execute("""INSERT INTO portal_pacientes (rut_norm, clave_hash, actualizado) VALUES (?,?,?)
@@ -1036,13 +1045,16 @@ def portal_documento(doc_id):
         abort(404)
     auditar(rut, "portal_ver_documento", f"{d['titulo']} {d['codigo']}", request.remote_addr or "")
     nonce = secrets.token_urlsafe(12)
-    barra = (f'<div style="max-width:800px;margin:14px auto 0;display:flex;gap:8px;justify-content:space-between;'
-             f'font:14px system-ui,sans-serif" class="no-imprimir"><a href="{url_for("portal_examenes")}" '
+    btn = "padding:8px 16px;border-radius:8px;border:1px solid #1f4fd1;text-decoration:none;font:inherit;cursor:pointer"
+    pdf = (f'<a href="{url_for("portal_documento_pdf", doc_id=doc_id)}" style="{btn};background:#1f4fd1;color:#fff">'
+           f'Descargar PDF</a>') if d.get("datos") else ""
+    barra = (f'<div style="max-width:800px;margin:14px auto 0;padding:0 12px;display:flex;gap:8px;justify-content:space-between;'
+             f'flex-wrap:wrap;font:14px system-ui,sans-serif" class="no-imprimir"><a href="{url_for("portal_examenes")}" '
              f'style="padding:8px 14px;border:1px solid #bbb;border-radius:8px;color:#222;text-decoration:none;background:#fff">'
-             f'← Volver</a><button id="imp" style="font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #1f4fd1;'
-             f'background:#1f4fd1;color:#fff;cursor:pointer">Imprimir o guardar PDF</button></div>'
+             f'← Volver</a><span style="display:flex;gap:8px">'
+             f'<button id="imp" style="{btn};background:#fff;color:#1f4fd1">Imprimir</button>{pdf}</span></div>'
              f'<style>@media print{{.no-imprimir{{display:none!important}}}}</style>'
-             f'<script nonce="{nonce}">document.getElementById("imp").onclick=function(){{window.print()}}</script>')
+             f'<script nonce="{nonce}">document.getElementById("imp").onclick=function(){{try{{window.print()}}catch(e){{}}}}</script>')
     html = d["html"]
     html = html.replace("<body>", "<body>" + barra, 1) if "<body>" in html else barra + html
     resp = make_response(html)
@@ -1050,6 +1062,31 @@ def portal_documento(doc_id):
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["Content-Security-Policy"] = (f"default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
                                                f"script-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'")
+    return resp
+
+
+@app.route("/paciente/documento/<int:doc_id>.pdf")
+def portal_documento_pdf(doc_id):
+    """El mismo documento en PDF (descarga): funciona en cualquier celular, también donde «Imprimir» no hace nada."""
+    rut = _rut_paciente()
+    if not rut:
+        return redirect(url_for("portal_ingreso"))
+    _, documentos = _clinica_de(rut)
+    d = next((x for x in documentos if x["id"] == doc_id), None)
+    if not d or not d.get("datos"):
+        abort(404)
+    try:
+        datos = json.loads(d["datos"])
+    except ValueError:
+        abort(404)
+    import documento_pdf
+    pdf = documento_pdf.generar(datos, d.get("html") or "")
+    auditar(rut, "portal_descargar_documento", f"{d['titulo']} {d['codigo']}", request.remote_addr or "")
+    nombre = re.sub(r"[^A-Za-z0-9_-]+", "-", unicodedata.normalize("NFKD", f"{d['titulo']}-{d['fecha']}").encode("ascii", "ignore").decode()).strip("-")
+    resp = make_response(pdf)
+    resp.headers["Content-Type"] = "application/pdf"
+    resp.headers["Content-Disposition"] = f'attachment; filename="{nombre or "documento"}.pdf"'
+    resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
