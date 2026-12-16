@@ -42,9 +42,9 @@ def _multilinea(x, n=6000):
     return _t(x, n).replace("\n", "<br/>")
 
 
-def _logo(html, alto=16 * mm, ancho_max=45 * mm):
-    """Logo del centro desde la copia HTML (data URI PNG o JPG); SVG u otros no se dibujan."""
-    m = re.search(r'src="data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)"', html or "")
+def _imagen(data_uri, alto, ancho_max):
+    """Imagen PNG o JPG desde un data URI, escalada para caber en alto × ancho_max; None si no sirve."""
+    m = re.match(r"data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)$", data_uri or "")
     if not m:
         return None
     try:
@@ -55,6 +55,12 @@ def _logo(html, alto=16 * mm, ancho_max=45 * mm):
         return img
     except Exception:
         return None
+
+
+def _logo(html, alto=16 * mm, ancho_max=45 * mm):
+    """Logo del centro desde la copia HTML (data URI PNG o JPG); SVG u otros no se dibujan."""
+    m = re.search(r'src="(data:image/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)"', html or "")
+    return _imagen(m.group(1), alto, ancho_max) if m else None
 
 
 def _cuerpo(tipo, c):
@@ -131,16 +137,24 @@ def generar(d, html=""):
     h += [Spacer(1, 2 * mm), datos, Spacer(1, 5 * mm)]
     h += _cuerpo(d.get("tipo"), d.get("contenido") or {})
     # Firma y verificación
-    firma = [Paragraph("<b>" + _t(d.get("profesional"), 120) + "</b>", E["firma"])]
+    # Bloque de firma: imagen de la firma (si el médico la tiene), la línea y debajo nombre, especialidad y registro
+    img = _imagen(d.get("firma_img"), 24 * mm, 70 * mm)
+    filas = [[img]] if img else [[Spacer(1, 14 * mm)]]
+    filas.append([Paragraph("<b>" + _t(d.get("profesional"), 120) + "</b>", E["firma"])])
     for x in (d.get("especialidad"), d.get("prof_ids")):
         if x:
-            firma.append(Paragraph(_t(x, 120), E["firma"]))
+            filas.append([Paragraph(_t(x, 120), E["firma"])])
     if d.get("firmado"):
-        firma.append(Paragraph(f'<font color="#666666" size="8">Firmado electrónicamente el {_t(d["firmado"], 40)}</font>', E["firma"]))
+        filas.append([Paragraph(f'<font color="#666666" size="8">Firmado electrónicamente el {_t(d["firmado"], 40)}</font>', E["firma"])])
+    firma = Table(filas, colWidths=[80 * mm])
+    firma.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, 0), "BOTTOM"),
+                               ("LINEBELOW", (0, 0), (0, 0), 0.8, TINTA), ("TOPPADDING", (0, 0), (-1, -1), 1),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (0, 0), 2),
+                               ("TOPPADDING", (0, 1), (0, 1), 5)]))
     ver = Paragraph(f"Verifique este documento en<br/>{_t(d.get('verificar'), 120)}<br/>código <b>{_t(d.get('codigo'), 20)}</b>", E["ver"])
     pie = Table([[ver, firma]], colWidths=[ancho - 80 * mm, 80 * mm])
     pie.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                             ("LINEABOVE", (1, 0), (1, 0), 0.8, TINTA), ("TOPPADDING", (1, 0), (1, 0), 5)]))
-    h += [Spacer(1, 22 * mm), KeepTogether([pie, Spacer(1, 6 * mm), Paragraph(_t(d.get("pie"), 200), E["pie"])])]
+                             ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    h += [Spacer(1, 10 * mm), KeepTogether([pie, Spacer(1, 6 * mm), Paragraph(_t(d.get("pie"), 200), E["pie"])])]
     doc.build(h)
     return buf.getvalue()
