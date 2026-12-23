@@ -31,7 +31,7 @@ ESTILOS = {
                                alignment=TA_RIGHT),
     "tipo_doc2": ParagraphStyle("tipo_doc2", fontName="Helvetica", fontSize=8, textColor=GRIS, leading=10,
                                 alignment=TA_RIGHT),
-    "titulo": ParagraphStyle("titulo", fontName="Helvetica-Bold", fontSize=12.5, textColor=colors.white,
+    "titulo": ParagraphStyle("titulo", fontName="Helvetica-Bold", fontSize=12.5, textColor=AZUL,
                              leading=15),
     "titulo_pag": ParagraphStyle("titulo_pag", fontName="Helvetica-Bold", fontSize=12, textColor=AZUL,
                                  leading=15, spaceBefore=4, spaceAfter=14),
@@ -206,10 +206,10 @@ def generar_pdf(informe, firmante, centro, url_verificacion=None, logo_path=None
     el.append(t)
     el.append(Spacer(1, 5 * mm))
 
-    # Título del examen en una franja de color
+    # Título del examen entre dos líneas, sin relleno: la franja oscura gastaba mucha tinta y la hoja salía húmeda
     titulo = informe.get("descripcion") or "Informe imagenológico"
     franja = Table([[Paragraph(escape(titulo.upper()), ESTILOS["titulo"])]], colWidths=[ancho])
-    franja.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), AZUL),
+    franja.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 1, ACENTO), ("LINEBELOW", (0, -1), (-1, -1), 1, ACENTO),
                                 ("LEFTPADDING", (0, 0), (-1, -1), 9),
                                 ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
     el.append(franja)
