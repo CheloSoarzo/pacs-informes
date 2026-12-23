@@ -684,8 +684,15 @@ def orden_de_estudio(estudio_id, accession=""):
     return o
 
 
+DIAS_CITA_ANTERIOR = 60     # la agenda consulta el avance de las citas de los últimos 60 días
+
+
 def candidatas(est):
-    """Citas de la agenda que podrían ser de este estudio (para unir a mano): mismo RUT primero, ±3 días."""
+    """Citas de la agenda que podrían ser de este estudio (para unir a mano): mismo RUT primero, ±3 días.
+
+    Además, las citas sin imágenes del mismo RUT de los 60 días anteriores: el paciente no vino ese día y se hizo
+    el examen después. Nunca se unen solas ni vienen marcadas (otra_fecha): las elige el usuario. La cita no cambia
+    de día, así que el pago y la caja quedan como están."""
     f = est.get("fecha_raw") or ""
     if len(f) < 8:
         return []
@@ -696,13 +703,24 @@ def candidatas(est):
     db = get_db()
     # Citas sin imágenes, y también las ya unidas del mismo paciente (una cita con varios exámenes puede tener
     # varios estudios: este se suma a la misma cita)
-    filas = db.execute("""SELECT * FROM ordenes WHERE eliminada=0 AND fecha BETWEEN ? AND ?
-        AND estado_agenda NOT IN ('cancelado') AND (estudio_id='' OR (rut_norm IN (%s) AND rut_norm!='') OR fecha=?)
-        ORDER BY (rut_norm IN (%s)) DESC, ABS(julianday(fecha)-julianday(?)), hora LIMIT 15""" % (en, en),
-                       ((d - timedelta(days=3)).isoformat(), (d + timedelta(days=3)).isoformat(), *claves, d.isoformat(),
+    cerca = ((d - timedelta(days=3)).isoformat(), (d + timedelta(days=3)).isoformat())
+    filas = db.execute("""SELECT * FROM ordenes WHERE eliminada=0 AND estado_agenda NOT IN ('cancelado') AND (
+            (fecha BETWEEN ? AND ? AND (estudio_id='' OR (rut_norm IN (%s) AND rut_norm!='') OR fecha=?))
+            OR (fecha>=? AND fecha<? AND estudio_id='' AND rut_norm IN (%s) AND rut_norm!=''))
+        ORDER BY (rut_norm IN (%s)) DESC, ABS(julianday(fecha)-julianday(?)), hora LIMIT 15""" % (en, en, en),
+                       (*cerca, *claves, d.isoformat(),
+                        (d - timedelta(days=DIAS_CITA_ANTERIOR)).isoformat(), cerca[0], *claves,
                         *claves, d.isoformat())).fetchall()
-    return [dict(o, mismo_rut=mismo_doc(o["rut_norm"], rut), n_estudios=len(estudios_de_orden(db, o["accesion"])))
-            for o in filas]
+    return [dict(o, mismo_rut=mismo_doc(o["rut_norm"], rut), n_estudios=len(estudios_de_orden(db, o["accesion"])),
+                 otra_fecha=o["fecha"] < cerca[0]) for o in filas]
+
+
+def fecha_cl(iso):
+    """2026-12-04 → 04/12/2026."""
+    return "/".join(reversed(iso.split("-"))) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", iso or "") else (iso or "")
+
+
+app.jinja_env.filters["fecha_cl"] = fecha_cl
 
 
 @app.route("/agenda/<accesion>")
@@ -956,9 +974,13 @@ def _examenes_de(rut):
         # Cita con varios estudios: un informe por estudio (ej. columna, pelvis y rodilla)
         for eid in eids:
             vistos.add(eid)
-            inf = db.execute("SELECT id, estado, firmado_en, descripcion FROM informes WHERE estudio_id=?", (eid,)).fetchone()
+            inf = db.execute("SELECT id, estado, firmado_en, descripcion, fecha_estudio FROM informes WHERE estudio_id=?",
+                             (eid,)).fetchone()
             listo = bool(inf and inf["estado"] == "firmado")
-            out.append({"fecha": o["fecha"], "hora": o["hora"],
+            # El examen se hizo otro día que el de la cita: el paciente ve la fecha en que se lo hizo
+            fe = (inf["fecha_estudio"] if inf else "") or ""
+            fe = f"{fe[:4]}-{fe[4:6]}-{fe[6:8]}" if re.fullmatch(r"\d{8}", fe) else o["fecha"]
+            out.append({"fecha": fe, "hora": o["hora"] if fe == o["fecha"] else "", "fecha_cita": o["fecha"],
                         "examen": ((inf["descripcion"] if inf and len(eids) > 1 else "") or o["examen"] or "Examen"),
                         "estado": "listo" if listo else "proceso",
                         "estado_txt": "Informe disponible" if listo else "Examen realizado · informe en proceso",
@@ -977,7 +999,7 @@ def _examenes_de(rut):
     # Complemento (ej. «Contraste»): junto al examen de ese día y equipo; si no hay examen, como cita propia
     for o in complementos:
         nombre = (o["examen"] or "").strip().capitalize()
-        examen = next((e for e in out if e["fecha"] == o["fecha"] and e.get("equipo") == (o["equipo"] or "")), None)
+        examen = next((e for e in out if e.get("fecha_cita", e["fecha"]) == o["fecha"] and e.get("equipo") == (o["equipo"] or "")), None)
         if examen:
             if nombre.lower() not in examen["examen"].lower():
                 examen["examen"] += f" + {nombre}"

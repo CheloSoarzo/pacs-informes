@@ -48,7 +48,7 @@
     {% if orden %}
     <div class="orden-agenda"><span>Orden de agenda · {{ orden.accesion }}</span>
       <b>{{ orden.examen or '—' }}</b>
-      <span class="suave peq">{{ orden.fecha }} {{ orden.hora }}{% if orden.medico %} · Solicita: {{ orden.medico }}{% endif %}{% if orden.prevision %} · {{ orden.prevision }}{% endif %}{% if orden.pagado %} · pagado{% endif %}</span>
+      <span class="suave peq">{{ orden.fecha|fecha_cl }} {{ orden.hora }}{% if orden.medico %} · Solicita: {{ orden.medico }}{% endif %}{% if orden.prevision %} · {{ orden.prevision }}{% endif %}{% if orden.pagado %} · pagado{% endif %}</span>
       {% if orden.notas %}<span class="peq">Notas de recepción: {{ orden.notas }}</span>{% endif %}
       {% if rut_distinto(est, orden) %}
       <span class="peq aviso-rut">⚠ El RUT de las imágenes ({{ est.paciente_id }}) no coincide con el de la cita ({{ orden.rut }}).
@@ -69,9 +69,10 @@
       <form method="post" action="{{ url_for('unir_orden', estudio_id=est.id) }}">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}">
         {% for c in cands %}
-        <label class="cand"><input type="radio" name="accesion" value="{{ c.accesion }}" required {{ 'checked' if loop.first and c.mismo_rut and (cands|selectattr('mismo_rut')|list|length) == 1 }}>
+        <label class="cand"><input type="radio" name="accesion" value="{{ c.accesion }}" required {{ 'checked' if loop.first and c.mismo_rut and not c.otra_fecha and (cands|selectattr('mismo_rut')|list|length) == 1 }}>
           <span><b>{{ c.paciente }}</b> · {{ c.rut }} · {{ c.examen or c.equipo|upper }}
-          <span class="suave peq">{{ c.fecha }} {{ c.hora }} · {{ c.accesion }}{% if c.mismo_rut %} · mismo RUT{% endif %}{% if c.n_estudios %} · ya tiene {{ c.n_estudios }} estudio{{ 's' if c.n_estudios > 1 }}: este se suma a la misma cita{% endif %}</span></span></label>
+          <span class="suave peq">{{ c.fecha|fecha_cl }} {{ c.hora }} · {{ c.accesion }}{% if c.mismo_rut %} · mismo RUT{% endif %}{% if c.n_estudios %} · ya tiene {{ c.n_estudios }} estudio{{ 's' if c.n_estudios > 1 }}: este se suma a la misma cita{% endif %}</span>
+          {% if c.otra_fecha %}<span class="suave peq aviso-rut">⚠ La cita es de otro día. Elígela solo si es este mismo examen. No se mueven la cita ni el pago.</span>{% endif %}</span></label>
         {% endfor %}
         <button class="btn" type="submit" style="margin-top:6px">Unir con la cita elegida</button>
       </form>

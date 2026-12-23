@@ -89,7 +89,8 @@ def find():
     for eid, e in ESTUDIOS.items():
         ok = True
         if "StudyDate" in q:
-            a, _, b = q["StudyDate"].partition("-")
+            a, guion, b = q["StudyDate"].partition("-")
+            b = b if guion else a        # sin guion es esa fecha exacta, como en Orthanc
             ok &= (not a or e["StudyDate"] >= a) and (not b or e["StudyDate"] <= b)
         if "PatientName" in q:
             ok &= coincide(e["paciente"]["PatientName"], q["PatientName"])
