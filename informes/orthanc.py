@@ -255,6 +255,37 @@ class Orthanc:
     TAGS_PACIENTE = ("PatientName", "PatientID", "PatientBirthDate", "PatientSex")
     _CONSERVAR_UID = ["StudyInstanceUID", "SeriesInstanceUID", "SOPInstanceUID"]
 
+    def paciente_por_id(self, paciente_id):
+        """Paciente cuyo PatientID es exactamente ese (Orthanc distingue «…-k» de «…-K»), o None."""
+        r = self._req("POST", "/tools/lookup", data=(paciente_id or "").encode("utf-8"))
+        for item in (r.json() if r is not None else []):
+            if item.get("Type") == "Patient":
+                p = self.get_json(f"/patients/{item['ID']}")
+                if p and (p.get("MainDicomTags") or {}).get("PatientID") == paciente_id:
+                    return p
+        return None
+
+    def unir_a_paciente(self, estudio_id, estudios, destino, reemplazos_examen, cambios_ids):
+        """Pasa los estudios a un paciente que ya existe en el PACS. Orthanc exige que lleven exactamente los datos que
+        ese paciente ya tiene (nombre, nacimiento, sexo), así que se toman de él. Devuelve el ID nuevo de estudio_id.
+
+        reemplazos_examen (descripción, N° de examen, solicitante) se aplica solo a estudio_id."""
+        datos = dict(destino.get("MainDicomTags") or {})      # también los vacíos: Orthanc los compara igual
+        nuevo_id = estudio_id
+        for sid in estudios:
+            r = self._req("POST", f"/studies/{sid}/modify", timeout=900, json={
+                "Replace": {**datos, **(reemplazos_examen if sid == estudio_id else {})},
+                "Keep": self._CONSERVAR_UID, "Force": True, "KeepSource": True})
+            nuevo = r.json().get("ID") if r is not None else None
+            if not nuevo:
+                raise OrthancError("El PACS no devolvió el estudio modificado")
+            if nuevo != sid:
+                self._req("DELETE", f"/studies/{sid}")
+                cambios_ids[sid] = nuevo
+            if sid == estudio_id:
+                nuevo_id = nuevo
+        return nuevo_id
+
     def modificar_estudio(self, estudio_id, reemplazos, cambios_ids=None):
         """Corrige tags DICOM del estudio (datos del paciente y del examen).
 

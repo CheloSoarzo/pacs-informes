@@ -2,6 +2,7 @@
 import mimetypes
 import os
 import re
+import unicodedata
 from datetime import datetime
 
 from flask import abort, flash, jsonify, redirect, render_template, request, send_file, url_for
@@ -12,7 +13,8 @@ from core import (app, estudio_visible, guardar_meta, informe_por_estudio, link_
                   ve_informe)
 from correo import configurado as correo_configurado
 from db import ahora, get_db
-from orthanc import OrthancError
+from integracion import norm_rut
+from orthanc import OrthancError, nombre_dicom
 from pdf import generar_pdf
 from permisos import puede, ve_estudio
 import transcripcion_auto
@@ -814,6 +816,17 @@ def _limpio(v, largo=64):
     return " ".join(v.split())[:largo]
 
 
+def _palabras(nombre):
+    s = unicodedata.normalize("NFKD", (nombre or "").upper().replace("^", " "))
+    return set("".join(c for c in s if not unicodedata.combining(c)).split())
+
+
+def _mismo_nombre(a, b):
+    """Mismo paciente aunque falte el segundo nombre o los apellidos estén en otro orden."""
+    a, b = _palabras(a), _palabras(b)
+    return bool(a and b) and (a <= b or b <= a)
+
+
 @app.route("/estudio/<estudio_id>/datos", methods=["GET", "POST"])
 @login_requerido("editar_paciente")
 def datos_paciente(estudio_id):
@@ -866,6 +879,14 @@ def datos_paciente(estudio_id):
         tags["PatientSex"] = nuevo["sexo"]
     if nuevo["descripcion"] != actual["descripcion"].upper():
         tags["StudyDescription"] = nuevo["descripcion"]
+    # ¿El RUT corregido ya es de otro paciente del PACS? (ej. la eco llegó con «…-K» y la radiografía con «…-k»)
+    destino = pacs.paciente_por_id(nuevo["rut"]) if "PatientID" in tags else None
+    mismo_rut = norm_rut(nuevo["rut"]) == norm_rut(actual["rut"])
+    nombre_destino = (destino or {}).get("MainDicomTags", {}).get("PatientName", "")
+    if destino and not mismo_rut and not _mismo_nombre(nuevo["apellidos"] + " " + nuevo["nombres"], nombre_destino):
+        flash(f"El RUT {nuevo['rut']} ya está en el PACS a nombre de {nombre_dicom(nombre_destino)}. No se cambió nada: "
+              "revisa el RUT. Si es la misma persona, escribe el nombre igual y guarda de nuevo.", "error")
+        return _volver(estudio_id)
     # El médico solicitante se compara con el que se mostró (el de la agenda si lo había)
     cambio_sol = nuevo["solicitante"] != sol_antes.upper()
     if cambio_sol and nuevo["solicitante"] != actual["solicitante"].upper():
@@ -887,15 +908,25 @@ def datos_paciente(estudio_id):
         return _volver(estudio_id)
 
     cambios_ids = {}
+    # Al unirse a un paciente que ya existe: si es el mismo RUT escrito distinto se pasan todos sus exámenes; si el
+    # RUT era otro, solo este examen (los demás son de otra persona)
     otros = [s for s in pacs.estudios_del_paciente(estudio_id) if s != estudio_id] \
-        if any(k in tags for k in pacs.TAGS_PACIENTE) else []
-    nuevo_id = pacs.modificar_estudio(estudio_id, tags, cambios_ids)
+        if any(k in tags for k in pacs.TAGS_PACIENTE) and (not destino or mismo_rut) else []
     db = get_db()
-    for viejo, nuevo in cambios_ids.items():
-        # El PACS le dio otro ID interno (cambió el RUT): se mueve todo lo asociado a cada estudio,
-        # también su unión con la cita de la agenda y los accesos de médicos
-        for tabla in TABLAS_CON_ESTUDIO + ("estudio_accesos", "orden_estudios", "ordenes"):
-            db.execute(f"UPDATE {tabla} SET estudio_id=? WHERE estudio_id=?", (nuevo, viejo))
+    try:
+        if destino:
+            examen = {k: v for k, v in tags.items() if k not in pacs.TAGS_PACIENTE}
+            nuevo_id = pacs.unir_a_paciente(estudio_id, [estudio_id] + otros, destino, examen, cambios_ids)
+        else:
+            nuevo_id = pacs.modificar_estudio(estudio_id, tags, cambios_ids)
+    finally:
+        # (también si el PACS falló a mitad de camino: lo que alcanzó a cambiar no puede perder su informe)
+        for viejo, id_nuevo in cambios_ids.items():
+            # El PACS le dio otro ID interno (cambió el RUT): se mueve todo lo asociado a cada estudio,
+            # también su unión con la cita de la agenda y los accesos de médicos
+            for tabla in TABLAS_CON_ESTUDIO + ("estudio_accesos", "orden_estudios", "ordenes"):
+                db.execute(f"UPDATE {tabla} SET estudio_id=? WHERE estudio_id=?", (id_nuevo, viejo))
+        db.commit()
     # Los otros exámenes del mismo paciente también cambiaron sus datos: se actualizan sus informes y dictados
     for viejo in otros:
         sid = cambios_ids.get(viejo, viejo)
@@ -917,11 +948,20 @@ def datos_paciente(estudio_id):
     db.execute("UPDATE dictados SET paciente_nombre=?, paciente_id=?, descripcion=? WHERE estudio_id=?",
                (est2["paciente_nombre"], est2["paciente_id"], est2["descripcion"], nuevo_id))
     db.commit()
+    if destino:     # quedó con los datos que ese paciente ya tenía: eso es lo que va a la auditoría
+        for k, campo in (("PatientName", "paciente_nombre_raw"), ("PatientBirthDate", "paciente_fnac_raw"),
+                         ("PatientSex", "paciente_sexo_raw")):
+            tags.pop(k, None)
+            if (est2.get(campo) or "") != (est.get(campo) or ""):
+                tags[k] = est2.get(campo) or "(vacío)"
     cambios = "; ".join(f"{k}: {actual_tag(est, k)} → {v}" for k, v in tags.items())
     registrar("editar_paciente", f"{nuevo_id} | {cambios}" + (f" | también en {len(otros)} examen(es) más del paciente" if otros else ""))
     flash("Datos del paciente corregidos"
           + (f" en este examen y en {len(otros)} examen{'es' if len(otros) > 1 else ''} más del mismo paciente" if otros else "")
           + (" (el informe validado mostrará los datos nuevos)." if inf and inf["estado"] == "firmado" else "."), "ok")
+    if destino:
+        flash(f"Este RUT ya tenía otros exámenes en el PACS: quedaron juntos, con el nombre {est2['paciente_nombre']}. "
+              "Si ese nombre está mal, corrígelo de nuevo y cambiará en todos.", "info")
     return _volver(nuevo_id)
 
 

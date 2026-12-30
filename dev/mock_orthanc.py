@@ -133,7 +133,10 @@ def borrar_modalidad(nombre):
 def lookup():
     uid = request.get_data(as_text=True).strip()
     return jsonify([{"ID": eid, "Type": "Study", "Path": f"/studies/{eid}"}
-                    for eid, e in ESTUDIOS.items() if e["StudyInstanceUID"] == uid])
+                    for eid, e in ESTUDIOS.items() if e["StudyInstanceUID"] == uid]
+                   + [{"ID": p, "Type": "Patient", "Path": f"/patients/{p}"} for p in
+                      {pac_id(e["paciente"]["PatientID"]) for e in ESTUDIOS.values()
+                       if e["paciente"]["PatientID"].upper() == uid.upper()}])
 
 
 PACIENTE_TAGS = {"PatientName", "PatientID", "PatientBirthDate", "PatientSex"}

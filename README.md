@@ -198,6 +198,8 @@ Los .doc antiguos y los PDF escaneados no se pueden leer: hay que guardarlos com
 corregir nombre, RUT, fecha de nacimiento, sexo, examen, N° de examen y médico solicitante. Se corrige en el PACS
 (imágenes DICOM) y en el informe, y queda en la auditoría con el dato anterior. Permiso «Corregir datos del
 paciente» (de fábrica: tecnólogos, secretarías y entrega).
+Si el RUT corregido ya existe en el PACS (ej. un equipo lo mandó con «-k» y otro con «-K»), los exámenes quedan juntos
+con el nombre que ese paciente ya tenía. Si ese RUT es de otra persona, avisa y no cambia nada.
 
 ## Correo a pacientes
 
