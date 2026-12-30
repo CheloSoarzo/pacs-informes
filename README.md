@@ -200,6 +200,7 @@ corregir nombre, RUT, fecha de nacimiento, sexo, examen, N° de examen y médico
 paciente» (de fábrica: tecnólogos, secretarías y entrega).
 Si el RUT corregido ya existe en el PACS (ej. un equipo lo mandó con «-k» y otro con «-K»), los exámenes quedan juntos
 con el nombre que ese paciente ya tenía. Si ese RUT es de otra persona, avisa y no cambia nada.
+Si el nombre de las imágenes no coincide con el de la agenda (mismo RUT), la ventana lo propone con «Usar este nombre».
 
 ## Correo a pacientes
 

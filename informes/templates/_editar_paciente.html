@@ -5,6 +5,11 @@
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <h2 id="dlg-paciente-titulo">Corregir datos del paciente</h2>
     <p class="suave peq" id="dlg-paciente-cargando">Cargando…</p>
+    <div class="dlg-agenda" id="dlg-paciente-agenda" hidden>
+      <div><span class="suave peq">En la agenda, con este mismo RUT</span>
+        <span>Apellidos <b data-ag="apellidos"></b> · Nombres <b data-ag="nombres"></b></span></div>
+      <button type="button" class="btn" id="dlg-paciente-usar">Usar este nombre</button>
+    </div>
     <div class="campos-2" id="dlg-paciente-campos" hidden>
       <label>Apellidos<input type="text" name="apellidos" required maxlength="64" autocomplete="off"></label>
       <label>Nombres<input type="text" name="nombres" maxlength="64" autocomplete="off"></label>

@@ -8,10 +8,22 @@
   const guardar = document.getElementById('dlg-paciente-guardar');
   const aviso = document.getElementById('dlg-paciente-validado');
 
+  const agenda = document.getElementById('dlg-paciente-agenda');
+  let propuesto = null;
+
+  // Copia el nombre de la agenda a los campos; no guarda nada hasta «Guardar cambios»
+  document.getElementById('dlg-paciente-usar').addEventListener('click', () => {
+    if (!propuesto) return;
+    form.elements.apellidos.value = propuesto.apellidos;
+    form.elements.nombres.value = propuesto.nombres;
+    agenda.hidden = true;
+    guardar.focus();
+  });
+
   function abrir(estudioId) {
     const url = '/estudio/' + encodeURIComponent(estudioId) + '/datos';
     form.action = url;
-    campos.hidden = true; aviso.hidden = true; guardar.disabled = true;
+    campos.hidden = true; aviso.hidden = true; agenda.hidden = true; guardar.disabled = true;
     cargando.hidden = false; cargando.textContent = 'Cargando…';
     dlg.showModal();
     fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
@@ -19,6 +31,9 @@
       .then(d => {
         for (const [k, v] of Object.entries(d.datos)) if (form.elements[k]) form.elements[k].value = v || '';
         aviso.hidden = !d.informe_validado;
+        propuesto = d.agenda || null;
+        if (propuesto) agenda.querySelectorAll('[data-ag]').forEach(b => { b.textContent = propuesto[b.dataset.ag]; });
+        agenda.hidden = !propuesto;
         cargando.hidden = true; campos.hidden = false; guardar.disabled = false;
         form.elements.apellidos.focus();
       })

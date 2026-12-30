@@ -13,7 +13,7 @@ from core import (app, estudio_visible, guardar_meta, informe_por_estudio, link_
                   ve_informe)
 from correo import configurado as correo_configurado
 from db import ahora, get_db
-from integracion import norm_rut
+from integracion import nombre_en_agenda, norm_rut
 from orthanc import OrthancError, nombre_dicom
 from pdf import generar_pdf
 from permisos import puede, ve_estudio
@@ -834,7 +834,12 @@ def datos_paciente(estudio_id):
     actual = _datos_editables(est)
     inf = informe_por_estudio(estudio_id)
     if request.method == "GET":
-        return jsonify(datos=_datos_editables_vista(est), informe_validado=bool(inf and inf["estado"] == "firmado"))
+        # El equipo a veces trae los apellidos en el campo de nombres: se propone el nombre de la agenda (mismo RUT)
+        ag = nombre_en_agenda(estudio_id, est.get("paciente_id"))
+        if ag and all(ag[k] == actual[k].upper() for k in ag):
+            ag = None
+        return jsonify(datos=_datos_editables_vista(est), informe_validado=bool(inf and inf["estado"] == "firmado"),
+                       agenda=ag)
     sol_antes = _datos_editables_vista(est)["solicitante"]
 
     f = request.form

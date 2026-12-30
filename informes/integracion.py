@@ -398,6 +398,44 @@ def orden_unida(db, estudio_id):
         WHERE x.estudio_id=? AND o.eliminada=0""", (estudio_id,)).fetchone()
 
 
+PARTICULAS = {"DE", "DEL", "LA", "LAS", "LOS", "Y", "SAN", "SANTA", "VAN", "VON", "DI", "DA"}
+
+
+def separar_nombre(nombre):
+    """«Francisca Belén Salazar Rojas» (nombres y luego apellidos, como se escribe en la agenda) -> (apellidos, nombres).
+    Se toman los dos últimos como apellidos («de la Fuente» cuenta como uno). Es una propuesta: la persona la revisa."""
+    grupos, previas = [], []
+    for w in (nombre or "").upper().replace("^", " ").split():
+        previas.append(w)
+        if w not in PARTICULAS:
+            grupos.append(" ".join(previas))
+            previas = []
+    if previas:
+        grupos.append(" ".join(previas))
+    if len(grupos) < 2:
+        return " ".join(grupos), ""
+    n = 2 if len(grupos) > 2 else 1
+    return " ".join(grupos[-n:]), " ".join(grupos[:-n])
+
+
+def nombre_en_agenda(estudio_id, paciente_id):
+    """Nombre con que está el paciente en la agenda, solo si el RUT es el mismo: {apellidos, nombres} o None.
+    Primero la cita unida al estudio; si no hay, su última cita."""
+    clave = doc_norm(paciente_id)
+    if not doc_ok(clave):
+        return None
+    db = get_db()
+    o = orden_unida(db, estudio_id)
+    if not (o and o["paciente"] and mismo_doc(clave, o["rut_norm"])):
+        claves = doc_claves(clave)
+        o = db.execute("SELECT * FROM ordenes WHERE rut_norm IN (%s) AND eliminada=0 AND paciente<>'' "
+                       "ORDER BY fecha DESC, hora DESC LIMIT 1" % ",".join("?" * len(claves)), claves).fetchone()
+    if not o:
+        return None
+    apellidos, nombres = separar_nombre(o["paciente"])
+    return {"apellidos": apellidos[:64], "nombres": nombres[:64]} if apellidos and nombres else None
+
+
 def _usados(db):
     return {r[0] for r in db.execute("SELECT estudio_id FROM orden_estudios")}
 

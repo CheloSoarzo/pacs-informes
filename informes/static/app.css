@@ -642,3 +642,7 @@ a.raxio-en-marca:hover { opacity: .85; }
 
 /* v1.1.76: aviso de RUT distinto entre las imágenes y la cita */
 .orden-agenda .aviso-rut { color: var(--error); font-weight: 600; }
+/* Corregir datos: nombre propuesto desde la agenda */
+.dlg-agenda { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 6px; background: var(--primario-claro); }
+.dlg-agenda[hidden] { display: none; }
+.dlg-agenda > div { display: grid; gap: 2px; font-size: 14px; }
